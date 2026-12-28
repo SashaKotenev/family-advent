@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://family-advent-six.vercel.app; script-src 'sha256-Hw7Yh0Er+ZRgHFzfMKJnJXEQylVr1lGmE6zHt0YQVmk='; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://family-advent-six.vercel.app; script-src 'sha256-AW2qBNicIkouWbkwnPy90bg+u3PIjsKNQR6tT/GbEzQ='; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex,nofollow,noarchive">
   <meta name="theme-color" content="#0b2449">
@@ -727,15 +727,19 @@ textarea[aria-invalid=true] { border-color: var(--rust) }
     return true;
   }
 
-  function draw(state, door, date, random = Math.random, firstEventIndex) {
+  function draw(state, door, date, random = Math.random, firstEventIndex, lastEventIndex) {
     if (!validate(state) || state.opened.length >= available(date) ||
         typeof random !== 'function') return null;
     const { events, opened } = state;
     const closed = indices.filter(i => !opened.some(row => row.door === i));
-    const pool = indices.filter(i => normalized(events[i]) && !opened.some(row => row.event === i));
+    // Считаем по датам, а не по оставшимся событиям. Даже при пропусках
+    // или неполном списке финал не может выпасть раньше шестого открытия.
+    const finalSlot = opened.length === slots.length - 1;
+    const pool = indices.filter(i => (finalSlot || i !== lastEventIndex) &&
+      normalized(events[i]) && !opened.some(row => row.event === i));
     if (!pool.length || (door !== null && !closed.includes(door))) return null;
     if (door === null) door = closed[Math.floor(random() * closed.length)];
-    // Выбор картинки и выбор события независимы. Закрепление действует один раз.
+    // Выбор картинки и выбор события независимы.
     const event = !opened.length && pool.includes(firstEventIndex)
       ? firstEventIndex : pool[Math.floor(random() * pool.length)];
     if (door === undefined || event === undefined) return null;
@@ -1108,7 +1112,7 @@ const Cloud = (() => {
   const shortDate = index => Advent.slots[index].replace('декабря', 'дек.').replace('января', 'янв.');
   const count = events => events.filter(text => text.trim()).length;
   const allowedNow = () => shared?.allowed ?? Advent.available(new Date());
-  const room = () => Math.min(shared?.filled ?? count(state.events), allowedNow()) - state.opened.length;
+  const room = () => Math.min(shared?.drawable ?? shared?.filled ?? count(state.events), allowedNow()) - state.opened.length;
   function applyShared(data) {
     if (shared && data.rev < shared.rev) return;
     shared = data;
@@ -1464,7 +1468,7 @@ const Cloud = (() => {
           }
           return {slot:prev,index:state.opened[prev].door};
         }
-        const next = Advent.draw(state, door, new Date(), Math.random, seed.firstEventIndex);
+        const next = Advent.draw(state, door, new Date(), Math.random, seed.firstEventIndex, seed.lastEventIndex);
         if (!next) return null;
         save(next);
         return {slot:state.opened.length-1, index:state.opened.at(-1).door};
@@ -1508,7 +1512,9 @@ const Cloud = (() => {
   function download() {
     // Значения семьи попадают только в JSON, никогда в разметку или исполняемый код.
     const id = 'copy-' + Date.now() + '-' + Math.random().toString(36).slice(2);
-    const json = JSON.stringify({id, data:state,names,order,firstEventIndex:shared?.firstEventIndex}).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e').replaceAll('&', '\\u0026');
+    const json = JSON.stringify({id, data:state,names,order,
+      firstEventIndex:shared?.firstEventIndex, lastEventIndex:shared?.lastEventIndex
+    }).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e').replaceAll('&', '\\u0026');
     const page = source.replace($('seed').outerHTML, () => '<script type="application/json" id="seed">' + json + '</' + 'script>');
     const url = URL.createObjectURL(new Blob([page], {type:'text/html;charset=utf-8'}));
     const a = element('a');
@@ -1536,10 +1542,16 @@ const Cloud = (() => {
       element('span','hint','Можно оставить пустым. Если указать имена, календарь будет выбирать, чья очередь.'));
     const initial = state.events.slice();
     const entries = element('div', 'entries');
-    const first = shared?.firstEventIndex;
-    const hint = element('p','hint', Number.isInteger(first) && !state.opened.length
-      ? 'Первым выпадет событие №' + (first+1) + ', какое бы окошко вы ни выбрали. Остальные события выпадут наугад без повторов.'
-      : 'Одно событие в каждой строке. Календарь выберет их сам, без повторов. Можно дописать позже.');
+    const first = shared?.firstEventIndex, last = shared?.lastEventIndex;
+    const pins = [];
+    if (Number.isInteger(first) && !state.opened.length)
+      pins.push('Первым выпадет событие №' + (first+1) + ' на 30 декабря.');
+    if (Number.isInteger(last))
+      pins.push('На 4 января закреплено событие №' + (last+1) + '.');
+    if (pins.length && state.opened.length + pins.length < Advent.slots.length)
+      pins.push('Остальные события выпадут наугад без повторов.');
+    const hint = element('p','hint', pins.join(' ') ||
+      'Одно событие в каждой строке. Календарь выберет их сам, без повторов. Можно дописать позже.');
     const total = element('p','caption');
     const error = element('p','error');
     error.setAttribute('role','alert');
