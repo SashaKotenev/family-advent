@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://family-advent-six.vercel.app; script-src 'sha256-sRoHcr4dLWueIWxHDTfiYfTG+wARfIeR+XdgeG2Vu1I='; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://family-advent-six.vercel.app; script-src 'sha256-Hw7Yh0Er+ZRgHFzfMKJnJXEQylVr1lGmE6zHt0YQVmk='; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex,nofollow,noarchive">
   <meta name="theme-color" content="#0b2449">
@@ -727,7 +727,7 @@ textarea[aria-invalid=true] { border-color: var(--rust) }
     return true;
   }
 
-  function draw(state, door, date, random = Math.random) {
+  function draw(state, door, date, random = Math.random, firstEventIndex) {
     if (!validate(state) || state.opened.length >= available(date) ||
         typeof random !== 'function') return null;
     const { events, opened } = state;
@@ -735,7 +735,9 @@ textarea[aria-invalid=true] { border-color: var(--rust) }
     const pool = indices.filter(i => normalized(events[i]) && !opened.some(row => row.event === i));
     if (!pool.length || (door !== null && !closed.includes(door))) return null;
     if (door === null) door = closed[Math.floor(random() * closed.length)];
-    const event = pool[Math.floor(random() * pool.length)];
+    // Выбор картинки и выбор события независимы. Закрепление действует один раз.
+    const event = !opened.length && pool.includes(firstEventIndex)
+      ? firstEventIndex : pool[Math.floor(random() * pool.length)];
     if (door === undefined || event === undefined) return null;
 
     return {
@@ -1389,7 +1391,7 @@ const Cloud = (() => {
     const list = element('ol');
     const rules = [
       'С 29 декабря по 3 января каждый вечер в 20:00 по Москве можно открыть одно новое окошко. В нём сюрприз на следующий день. Например, 31 декабря вы узнаете, что вас ждёт 1 января.',
-      'Потяните за круглый значок вверх или нажмите на картинку. Можно доверить выбор и календарю. События выпадают наугад, без повторов.',
+      'Потяните за круглый значок вверх или нажмите на картинку. Можно доверить выбор окошка календарю. События не повторяются.',
       'Пропущенные дни сохраняются. Открытые окошки можно пересматривать сколько угодно.',
       'Если вы записали имена, календарь сам подскажет, чья очередь. Каждый получит ход, прежде чем имена начнут повторяться.',
       Cloud ? 'У всей семьи общие окошки. Изменения на других телефонах появляются через несколько секунд.' : 'У этой офлайн-копии свой прогресс. Для игры с разных телефонов откройте общую ссылку.'
@@ -1462,7 +1464,7 @@ const Cloud = (() => {
           }
           return {slot:prev,index:state.opened[prev].door};
         }
-        const next = Advent.draw(state, door, new Date());
+        const next = Advent.draw(state, door, new Date(), Math.random, seed.firstEventIndex);
         if (!next) return null;
         save(next);
         return {slot:state.opened.length-1, index:state.opened.at(-1).door};
@@ -1506,7 +1508,7 @@ const Cloud = (() => {
   function download() {
     // Значения семьи попадают только в JSON, никогда в разметку или исполняемый код.
     const id = 'copy-' + Date.now() + '-' + Math.random().toString(36).slice(2);
-    const json = JSON.stringify({id, data:state,names,order}).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e').replaceAll('&', '\\u0026');
+    const json = JSON.stringify({id, data:state,names,order,firstEventIndex:shared?.firstEventIndex}).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e').replaceAll('&', '\\u0026');
     const page = source.replace($('seed').outerHTML, () => '<script type="application/json" id="seed">' + json + '</' + 'script>');
     const url = URL.createObjectURL(new Blob([page], {type:'text/html;charset=utf-8'}));
     const a = element('a');
@@ -1534,7 +1536,10 @@ const Cloud = (() => {
       element('span','hint','Можно оставить пустым. Если указать имена, календарь будет выбирать, чья очередь.'));
     const initial = state.events.slice();
     const entries = element('div', 'entries');
-    const hint = element('p','hint','Одно событие в каждой строке. Календарь выберет их сам, без повторов. Можно дописать позже.');
+    const first = shared?.firstEventIndex;
+    const hint = element('p','hint', Number.isInteger(first) && !state.opened.length
+      ? 'Первым выпадет событие №' + (first+1) + ', какое бы окошко вы ни выбрали. Остальные события выпадут наугад без повторов.'
+      : 'Одно событие в каждой строке. Календарь выберет их сам, без повторов. Можно дописать позже.');
     const total = element('p','caption');
     const error = element('p','error');
     error.setAttribute('role','alert');
