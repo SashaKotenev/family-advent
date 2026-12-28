@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://family-advent-six.vercel.app; script-src 'sha256-AYkY6t9fsoAofxqPd97bJGQT4cxTSxN8hZN2wtOtrqA='; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://family-advent-six.vercel.app; script-src 'sha256-MXiNpOb3Egs7+HxMrBgGGbjK/BGlfl/IWPa/RFTPyIE='; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex,nofollow,noarchive">
   <meta name="theme-color" content="#0b2449">
@@ -619,11 +619,14 @@ textarea[aria-invalid=true] { border-color: var(--rust) }
     '30 декабря', '31 декабря', '1 января', '2 января', '3 января', '4 января'
   ]);
   const indices = slots.map((_, i) => i);
+  // Дата на окошке — день события. Узнать его можно накануне с 20:00 по Москве.
+  const openingDays = Object.freeze(['29 декабря', ...slots.slice(0, -1)]);
+  const firstOpening = Date.parse('2026-12-29T20:00:00+03:00');
+  const openingTimes = Object.freeze(indices.map(i => firstOpening + i * 86400000));
 
   function available(date) {
     if (Object.prototype.toString.call(date) !== '[object Date]') return 0;
-    // Конструктор сам переносит дни за 31 декабря в январь по местному времени.
-    return indices.filter(i => date >= new Date(2026, 11, 30 + i)).length;
+    return openingTimes.filter(time => date.getTime() >= time).length;
   }
 
   function fresh() {
@@ -681,7 +684,7 @@ textarea[aria-invalid=true] { border-color: var(--rust) }
     };
   }
 
-  return Object.freeze({ slots, available, fresh, validate, draw, normalized });
+  return Object.freeze({ slots, openingDays, openingTimes, available, fresh, validate, draw, normalized });
 })();
 
 const Turn = (() => {
@@ -1149,19 +1152,13 @@ const Cloud = (() => {
       sky.append(flake);
     }
   }
-  function status(today) {
+  const opensAt = i => Advent.openingDays[i] + ' в 20:00 МСК';
+  function status() {
     const allowed = allowedNow(), done = state.opened.length;
     const free = room();
     if (done === 6) return 'Все сюрпризы открыты! Загляните в любое окошко ещё раз.';
-    if (!allowed) {
-      const local = Cloud ? new Date(today.getTime()+10800000) : today;
-      const date = Cloud ? Date.UTC(local.getUTCFullYear(),local.getUTCMonth(),local.getUTCDate()) : Date.UTC(local.getFullYear(),local.getMonth(),local.getDate());
-      const days = Math.round((Date.UTC(2026,11,30) - date) / 86400000);
-      if (days === 1) return 'Первое окошко откроется завтра';
-      if (days >= 2 && days <= 10) return 'До первого сюрприза ' + days + (days < 5 ? ' дня' : ' дней');
-      return 'Первое окошко откроется 30 декабря';
-    }
-    if (done >= allowed) return 'Следующий сюрприз — ' + Advent.slots[done];
+    if (!allowed) return 'Первое окошко откроется ' + opensAt(0);
+    if (done >= allowed) return 'Следующее окошко откроется ' + opensAt(done);
     if (free < 1) return master ? 'Добавьте события, чтобы открыть окошко' : 'Пока нет новых событий';
     if (free === 1) return 'Выберите любое закрытое окошко';
     return 'Можно открыть ' + free + (free < 5 ? ' окошка' : ' окошек');
@@ -1213,14 +1210,13 @@ const Cloud = (() => {
     return win;
   });
   function render() {
-    const today = new Date();
     const allowed = allowedNow(), done = state.opened.length;
     const free = room(), empty = (shared?.filled ?? count(state.events)) === 0;
     Village.render(trialGlow ? 1 : done);
     $('turn').hidden = free < 1 || !order[done];
-    $('turn').textContent = $('turn').hidden ? '' : 'Окошко за ' + Advent.slots[done] + ' открывает ' + order[done];
+    $('turn').textContent = $('turn').hidden ? '' : 'Окошко на ' + Advent.slots[done] + ' открывает ' + order[done];
     $('share').hidden = !Cloud || !master;
-    $('status').textContent = status(today);
+    $('status').textContent = status();
     $('progress').textContent = 'Открыто ' + done + ' из 6';
     $('edit').hidden = !master;
     $('edit-label').replaceChildren();
@@ -1236,7 +1232,7 @@ const Cloud = (() => {
     windows.forEach((win, i) => {
       const slot = state.opened.findIndex(r => r.door === i);
       const opened = slot !== -1, ready = !opened && free > 0;
-      const action = opened ? 'Сюрприз за ' + Advent.slots[slot] :
+      const action = opened ? 'Сюрприз на ' + Advent.slots[slot] :
         ready ? 'Открыть сюрприз' : !allowed ? 'Открыть для пробы' : fill ? 'Добавить события' : 'Пока закрыто';
       win.classList.toggle('opened', opened);
       win.classList.toggle('ready', ready);
@@ -1291,7 +1287,7 @@ const Cloud = (() => {
   function instructions() {
     const list = element('ol');
     const rules = [
-      'С 30 декабря 2026 года по 4 января 2027 года каждый день в полночь ' + (Cloud?'по Москве':'по местному времени') + ' можно открыть ещё одно окошко.',
+      'С 29 декабря по 3 января каждый вечер в 20:00 по Москве можно открыть одно новое окошко. В нём сюрприз на следующий день. Например, 31 декабря вы узнаете, что вас ждёт 1 января.',
       'Потяните за круглый значок вверх или нажмите на картинку. Можно доверить выбор и календарю. События выпадают наугад, без повторов.',
       'Пропущенные дни сохраняются. Открытые окошки можно пересматривать сколько угодно.',
       'Если вы записали имена, календарь сам подскажет, чья очередь. Каждый получит ход, прежде чем имена начнут повторяться.',
@@ -1314,7 +1310,7 @@ const Cloud = (() => {
     const who = names[Math.floor(Math.random()*names.length)];
     show([mini(door), element('p', 'caption', 'Пробное открытие'), heading('Здесь будет ваш сюрприз'),
       ...(who ? [element('p','person','Пробный жребий — ' + who)] : []),
-      element('p', '', 'С 30 декабря календарь будет выбирать одно из ваших событий наугад. Пока все шесть окошек остаются закрытыми.'),
+      element('p', '', 'Первый сюрприз на ' + Advent.slots[0] + ' можно узнать ' + opensAt(0) + '. Пробное открытие ничего не меняет.'),
       button('К календарю', close)]);
   }
   function album() {
@@ -1330,8 +1326,8 @@ const Cloud = (() => {
   }
   function blocked() {
     if (state.opened.length >= allowedNow()) {
-      show([icon('lock','big-icon'), heading('На сегодня всё открыто'),
-        element('p', '', 'Следующее окошко можно будет открыть ' + Advent.slots[state.opened.length] + '. А пока загляните в уже открытые.'),
+      show([icon('lock','big-icon'), heading('Пока всё открыто'),
+        element('p', '', 'Узнать сюрприз на ' + Advent.slots[state.opened.length] + ' можно будет ' + opensAt(state.opened.length) + '.'),
         button('К календарю', close)]);
     } else if (master) edit();
     else notice('В этой копии пока нет новых событий.');
@@ -1344,6 +1340,12 @@ const Cloud = (() => {
         if (door !== null) {
           const slot = state.opened.findIndex(row => row.door === door);
           if (slot !== -1) return {slot};
+        }
+        if (Cloud && Advent.available(new Date()) > allowedNow()) {
+          // Нажали ровно в 20:00, пока ещё идёт фоновая синхронизация.
+          const previous = state.opened.length;
+          applyShared(await Cloud.request('read'));
+          if (state.opened.length > previous) return {slot:previous};
         }
         if (!allowedNow()) return {trial:true, index:door ?? Math.floor(Math.random()*6)};
         if (door === null && state.opened.length === 6) return {album:true};
@@ -1453,7 +1455,7 @@ const Cloud = (() => {
       const slot = state.opened.findIndex(r => r.event === i);
       field.readOnly = slot >= 0;
       if (field.readOnly) {
-        field.title = 'Уже выпало за ' + Advent.slots[slot];
+        field.title = 'Уже выпало на ' + Advent.slots[slot];
         n.replaceChildren(icon('check'));
         field.setAttribute('aria-label', field.title);
       } else field.setAttribute('aria-label', field.placeholder);
@@ -1593,10 +1595,11 @@ const Cloud = (() => {
   window.addEventListener('storage', e => { if (e.key === key) sync(); });
   window.addEventListener('pageshow', sync);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
-  function midnight() {
-    const now = new Date();
-    const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-    setTimeout(() => { sync(); midnight(); }, next - now + 100);
+  function scheduleOpening() {
+    const now = Date.now();
+    const next = Advent.openingTimes.find(time => time > now);
+    if (!next) return;
+    setTimeout(() => { sync(); scheduleOpening(); }, Math.min(next - now + 50, 86400000));
   }
   if (Cloud) {
     gate.textContent='Открываем календарь…';
@@ -1607,7 +1610,7 @@ const Cloud = (() => {
     scene.hidden=false;
   }
   sync();
-  midnight();
+  scheduleOpening();
 })();
 
   </script>
